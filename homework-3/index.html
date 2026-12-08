@@ -1,0 +1,1218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>沉默的螺旋 · 静默波版</title>
+<!-- 报纸风使用本地宋体栈，不再依赖 Google Fonts -->
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<style>
+:root{
+  /* 新闻纸配色：变量名沿用旧版，值已全部重定向 */
+  --bg:#F2EFE6;
+  --gold:#C8362F;          /* 朱红：当前章节 / 偏差读数 / 选中态 / 中坚分子 */
+  --cream:#1A1A18;         /* 油墨黑 */
+  --blue:#2B5C8A;          /* 蓝墨：少数派 */
+  --ink:#1A1A18;
+  --muted:#6B685F;
+  --glass:#F9F7F0;         /* 不透明纸面，不用磨砂玻璃 */
+  --surface2:#F5F2E9;
+  --edge:rgba(26,26,24,.22);
+  --edge-soft:rgba(26,26,24,.12);
+  --red-soft:#FBEDEA;
+  --radius:2px;
+  --font:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  --serif:"Songti SC","STSong","SimSun","Noto Serif CJK SC",Georgia,serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font-family:var(--font)}
+#stage{position:fixed;inset:0;z-index:0}
+#stage canvas{display:block;width:100%;height:100%}
+
+/* 加载遮罩：纸底 + 墨线 spinner */
+#loader{position:fixed;inset:0;z-index:40;background:var(--bg);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:22px;transition:opacity .6s}
+.spinner{width:40px;height:40px;border:1px solid var(--edge);border-top:1px solid var(--gold);
+  border-radius:50%;animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loader p{margin:0;font-family:var(--serif);font-size:12px;letter-spacing:.18em;color:var(--muted)}
+
+/* 兜底面板 */
+#fallback{position:fixed;inset:0;z-index:45;background:rgba(242,239,230,.97);display:flex;
+  align-items:center;justify-content:center;padding:24px}
+.fb-card{max-width:460px;background:var(--glass);border:1px solid var(--edge);border-radius:var(--radius);padding:26px}
+.fb-card h2{margin:0 0 12px;font-size:18px;color:var(--ink);font-family:var(--serif)}
+.fb-card p{margin:0 0 18px;font-size:13px;line-height:1.8;color:var(--muted)}
+.fb-card button{font-family:inherit;font-size:13px;padding:9px 16px;border-radius:2px;
+  border:1px solid var(--gold);background:transparent;color:var(--gold);cursor:pointer}
+.fb-card button:hover{background:var(--red-soft)}
+
+/* UI 覆盖层 */
+.ui{position:fixed;inset:0;z-index:10;pointer-events:none;transition:opacity .35s}
+.ui > *{pointer-events:auto}
+.ui-hidden{opacity:0;pointer-events:none}
+.ui-hidden > *{pointer-events:none}
+
+/* 报头：粗细双分隔线，整版栏头 */
+.topbar{position:absolute;top:26px;left:30px;width:520px;max-width:calc(100% - 60px);
+  padding-bottom:12px;border-bottom:1.5px solid var(--ink)}
+.topbar::after{content:'';position:absolute;left:0;bottom:-5px;width:100%;height:.5px;
+  background:var(--ink);opacity:.45}
+.eyebrow{margin:0 0 10px;font-family:var(--serif);font-size:11px;letter-spacing:.12em;color:var(--muted)}
+h1{margin:0 0 10px;font-size:32px;font-weight:600;letter-spacing:.08em;
+  font-family:var(--serif);color:var(--ink)}
+.intro{margin:0;font-size:12.5px;line-height:1.85;color:var(--muted);max-width:340px}
+.readout{margin-top:16px;display:flex;align-items:baseline;gap:12px}
+.readout .num{font-family:var(--serif);font-size:30px;color:var(--gold);font-variant-numeric:tabular-nums}
+.readout .meta{font-size:11.5px;line-height:1.7;color:var(--muted)}
+.readout .meta b{display:block;color:var(--ink);font-weight:500;font-size:12px}
+
+/* 词条索引：直角下划线，不用胶囊 */
+.concepts{position:absolute;top:28px;right:30px;display:flex;flex-direction:row;flex-wrap:wrap;gap:6px;align-items:flex-start;justify-content:flex-end;max-width:520px}
+.tag{font-family:inherit;font-size:11.5px;padding:5px 3px;cursor:pointer;border-radius:0;
+  border:0;border-bottom:1px solid var(--edge);background:transparent;color:var(--ink);
+  transition:border-color .15s,color .15s}
+.tag:hover{border-bottom-color:var(--gold);color:var(--ink)}
+.tag.active{border-bottom:1.5px solid var(--gold);color:var(--gold)}
+
+/* 参数栏：纸面白框 */
+.panel{position:absolute;right:30px;bottom:28px;width:308px;max-height:calc(100vh - 150px);
+  overflow-y:auto;padding:16px;border-radius:var(--radius);
+  background:var(--glass);border:1px solid var(--edge)}
+.panel::-webkit-scrollbar{width:5px}
+.panel::-webkit-scrollbar-thumb{background:var(--edge);border-radius:0}
+.group{margin-bottom:14px}
+.group:last-child{margin-bottom:0}
+.group-title{font-size:10.5px;letter-spacing:.14em;color:var(--gold);margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:6px}
+button.btn{font-family:inherit;font-size:11.5px;padding:6px 10px;border-radius:2px;cursor:pointer;
+  border:1px solid var(--edge);background:var(--surface2);color:var(--ink);
+  transition:background .15s,border-color .15s,color .15s}
+button.btn:hover:not(:disabled){background:var(--red-soft);border-color:var(--gold);color:var(--gold)}
+button.btn:disabled{opacity:.35;cursor:not-allowed}
+button.btn.primary{background:var(--gold);border-color:var(--gold);color:#FFF9F2}
+button.btn.primary:hover:not(:disabled){background:#A82A24;border-color:#A82A24;color:#FFF}
+button.btn.active{background:var(--red-soft);border-color:var(--gold);color:var(--gold)}
+.slider-row{margin-bottom:10px}
+.slider-row label{display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);margin-bottom:5px}
+.slider-row label span{color:var(--gold);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;margin:0;accent-color:var(--gold);cursor:pointer;height:16px}
+#miniChart{display:block;width:100%;height:96px;margin-top:6px;border:1px solid var(--edge-soft);border-radius:2px}
+.hint{margin:8px 0 0;font-size:10.5px;line-height:1.6;color:var(--muted)}
+.timeline-head{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:10px}
+
+.legend{position:absolute;left:30px;bottom:38px;display:flex;flex-direction:column;gap:7px;
+  font-size:11px;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:8px}
+.i{width:9px;height:9px;border-radius:0;display:inline-block;flex:none}
+.i.a{background:var(--ink)}
+.i.b{background:var(--blue)}
+.i.s{background-color:#E4E0D5;border:1px solid var(--edge);
+  background-image:radial-gradient(var(--muted) 1px,transparent 1px);background-size:4px 4px}
+.i.h{background:var(--gold)}
+.press{margin-top:6px;font-family:var(--serif);font-size:10px;letter-spacing:.14em;color:var(--muted)}
+
+.footnote{position:absolute;left:30px;bottom:38px;z-index:2;max-width:330px;font-size:10.5px;line-height:1.75;
+  color:var(--ink);display:none;padding:12px 14px;border-radius:2px;
+  background:var(--glass);border:1px solid var(--edge)}
+.footnote.open{display:block}
+.footnote strong{color:var(--gold);font-weight:500}
+.foot-toggle{position:absolute;left:30px;bottom:12px;z-index:3;font-size:10.5px;color:var(--muted);cursor:pointer;
+  background:var(--surface2);border:1px solid var(--edge);border-radius:2px;padding:3px 8px;
+  font-family:inherit}
+
+/* 说明卡与 3D 锚点虚线 */
+#leaders{position:fixed;inset:0;z-index:9;pointer-events:none;width:100%;height:100%}
+#leaders path{fill:none;stroke:var(--gold);stroke-width:1.2;stroke-dasharray:5 5;opacity:0;transition:opacity .25s}
+#leaders circle{fill:none;stroke:var(--gold);stroke-width:1.2;opacity:0;transition:opacity .25s}
+#infoCard{position:fixed;z-index:12;left:30px;top:250px;width:270px;padding:14px 16px;
+  border-radius:var(--radius);background:var(--glass);border:1px solid var(--ink);
+  max-height:46vh;overflow:auto}
+#infoCard h3{margin:0 0 8px;font-size:13px;color:var(--ink);font-weight:600}
+#infoCard p{margin:0 0 7px;font-size:11.5px;line-height:1.8;color:var(--muted)}
+#infoCard p:last-child{margin-bottom:0}
+#infoCard em{color:var(--gold);font-style:normal}
+#infoClose{float:right;background:transparent;border:0;color:var(--muted);font-size:16px;cursor:pointer;padding:0 2px}
+
+/* 三段章节卡 / 逐轮字幕 / 感知双环 / 反事实提问 */
+.chapters{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.chapter{font-size:10.5px;letter-spacing:.08em;padding:4px 9px;border-radius:0;
+  border:1px solid var(--edge);background:var(--surface2);color:var(--muted);white-space:nowrap}
+.chapter.active{border-color:var(--gold);color:var(--gold);background:var(--red-soft)}
+/* 反色「编者按」条 */
+.subtitle{position:absolute;left:340px;right:360px;bottom:26px;z-index:2;display:flex;
+  align-items:center;gap:10px;padding:9px 13px;border-radius:2px;pointer-events:none;
+  background:var(--ink);border:1px solid var(--ink);
+  font-size:12px;line-height:1.6;color:#F9F7F0}
+.subtitle-round{flex:none;font-family:var(--serif);font-size:10.5px;letter-spacing:.1em;
+  color:#F9F7F0;border:1px solid rgba(249,247,240,.42);border-radius:2px;padding:2px 7px}
+.subtitle-chapter{display:none;flex:none;font-size:10.5px;color:#F0B4AE}
+.subtitle-text{flex:1;min-width:0;overflow-wrap:anywhere}
+.subtitle-tag{flex:none;font-size:10px;color:rgba(249,247,240,.6)}
+.perception{position:absolute;left:30px;top:250px;width:270px;padding:13px 15px;pointer-events:none;
+  border-radius:var(--radius);background:var(--glass);border:1px solid var(--edge)}
+.perception-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.perception-title{font-size:11px;letter-spacing:.12em;color:var(--gold)}
+.perception-toggle{display:none;font-family:inherit;font-size:12px;color:var(--gold);
+  background:var(--surface2);border:1px solid var(--edge);border-radius:2px;padding:1px 7px;cursor:pointer}
+.perception-body{display:flex;align-items:center;gap:12px;margin-top:9px}
+.perception-body svg{width:82px;height:82px;flex:none}
+.perception-legend{font-size:11px;line-height:1.9;color:var(--muted);min-width:0}
+.perception-legend b{color:var(--gold);font-weight:500;font-variant-numeric:tabular-nums}
+.perception-note{margin:5px 0 0;font-size:10px;line-height:1.6;color:var(--muted)}
+.counter{text-align:left}
+
+@media (max-width:1180px) and (min-width:821px){
+  .subtitle{left:30px;right:350px;bottom:140px}
+}
+@media (max-width:820px){
+  .topbar{top:12px;left:14px;width:auto;max-width:calc(100% - 28px);padding-bottom:8px}
+  .eyebrow{font-size:9px;margin-bottom:6px}
+  h1{font-size:22px;margin-bottom:6px}
+  .intro{font-size:11px;line-height:1.65;max-width:340px}
+  .readout{margin-top:8px}
+  .readout .num{font-size:21px}
+  .readout .meta{font-size:10px;line-height:1.5}
+  .concepts{top:176px;bottom:auto;right:14px;left:14px;max-width:none;display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:5px;justify-items:stretch}
+  .tag{font-size:10px;padding:5px 4px;text-align:center;white-space:nowrap}
+  .panel{right:10px;left:10px;bottom:8px;width:auto;max-width:calc(100% - 20px);max-height:33vh;padding:10px}
+  .legend,.press,.foot-toggle,.footnote,.footnote.open{display:none!important}
+  #infoCard{left:14px;top:326px;width:calc(100% - 28px);max-height:22vh}
+  .chapters{display:none}
+  .subtitle{top:156px;bottom:auto;left:14px;right:14px;max-width:calc(100% - 28px);
+    font-size:11px;padding:7px 10px;white-space:normal}
+  .subtitle-chapter{display:inline}
+  .subtitle-round{display:none}
+  .subtitle-tag{display:none}
+  .concepts{top:224px}
+  .perception{left:14px;right:14px;top:288px;width:auto;padding:8px 11px;pointer-events:auto}
+  .perception-body{display:none}
+  .perception.open .perception-body{display:flex}
+  .perception-toggle{display:block}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<script>
+/* 普通脚本：模块脚本若因 CDN 失败而没跑起来，这里负责显示明确提示，不静默白屏 */
+window.__SPIRAL_READY__ = false;
+window.__SPIRAL_FAILED__ = false;
+function spiralFallback(msg){
+  if(window.__SPIRAL_READY__ || window.__SPIRAL_FAILED__) return;
+  window.__SPIRAL_FAILED__ = true;
+  var l=document.getElementById('loader'); if(l) l.hidden=true;
+  var f=document.getElementById('fallback'); if(f){ f.hidden=false;
+    var d=document.getElementById('fbDetail'); if(d && msg) d.textContent=msg; }
+}
+window.addEventListener('error',function(e){
+  if(e && e.target && (e.target.tagName==='SCRIPT'||e.target.tagName==='LINK'))
+    spiralFallback('外部资源加载失败：'+(e.target.src||e.target.href||'未知资源'));
+},true);
+setTimeout(function(){ if(!window.__SPIRAL_READY__) spiralFallback('等待 Three.js 超时（约 12 秒），通常是网络无法访问 jsdelivr。'); },12000);
+</script>
+</head>
+<body>
+
+<div id="stage"></div>
+<svg id="leaders" aria-hidden="true"><path id="leaderPath" d=""></path><circle id="leaderRing" r="17" cx="0" cy="0"></circle></svg>
+
+<div id="loader"><div class="spinner"></div><p>SETTING THE TYPE · 正在排版意见气候</p></div>
+
+<div id="fallback" hidden>
+  <div class="fb-card">
+    <h2>3D 资源没能加载</h2>
+    <p id="fbDetail">网络无法访问 Three.js CDN。</p>
+    <p>这不影响演示：旁边的 2D 版是完整可用的，断网也能打开。请检查网络后刷新；课堂若屏蔽 jsdelivr，可以让助教把 CDN 换成 unpkg。</p>
+    <button onclick="location.href='./index-2d.html'">打开离线 2D 版</button>
+  </div>
+</div>
+
+<div class="ui" id="ui">
+  <header class="topbar">
+    <p class="eyebrow">传播学 · 第 14 讲 / 静默波版　　No.04 · 1974</p>
+    <h1>沉默的螺旋</h1>
+    <div class="chapters" id="chapters">
+      <span class="chapter active" data-chapter="1">Ⅰ · 意见气候</span>
+      <span class="chapter" data-chapter="2">Ⅱ · 沉默扩散</span>
+      <span class="chapter" data-chapter="3">Ⅲ · 螺旋成形</span>
+    </div>
+    <p class="intro">一条街上的议论，起初只是声音大小的差别。几轮过后，小声的人不再开口；而他们心里想什么，其实一个字都没变。</p>
+    <div class="readout">
+      <span class="num" id="num">100%</span>
+      <span class="meta"><b id="phase">待机 · 意见气候尚未形成</b><span id="roundText">第 0 轮 / 共 12 轮</span></span>
+    </div>
+  </header>
+
+  <div class="concepts" id="conceptTags">
+    <button class="tag" data-concept="sense">准统计感官</button>
+    <button class="tag" data-concept="climate">意见气候</button>
+    <button class="tag" data-concept="fear">害怕孤立</button>
+    <button class="tag" data-concept="media">大众媒体</button>
+    <button class="tag" data-concept="hardcore">中坚分子</button>
+  </div>
+
+  <section class="panel">
+    <div class="group">
+      <p class="group-title">场景预设</p>
+      <div class="row">
+        <button class="btn preset" data-preset="classic">经典螺旋</button>
+        <button class="btn preset" data-preset="even">势均力敌</button>
+        <button class="btn preset" data-preset="reverse">中坚分子逆转</button>
+      </div>
+    </div>
+    <div class="group">
+      <p class="group-title">反事实提问 · 点一下看对照</p>
+      <div class="row">
+        <button class="btn counter" data-counter="nofear">如果没人害怕孤立？</button>
+        <button class="btn counter" data-counter="nomedia">如果没有媒体？</button>
+        <button class="btn counter" data-counter="hardcore">如果有 20 个中坚分子？</button>
+      </div>
+    </div>
+    <div class="group">
+      <p class="group-title">演化控制</p>
+      <div class="row">
+        <button class="btn primary" id="btnPlay">开始演化</button>
+        <button class="btn" id="btnPause" disabled>暂停</button>
+        <button class="btn" id="btnRestart">重播</button>
+        <button class="btn" id="btnZero">归零</button>
+      </div>
+    </div>
+    <div class="group">
+      <p class="group-title">镜头</p>
+      <div class="row">
+        <button class="btn view active" data-view="default">默认</button>
+        <button class="btn view" data-view="front">正面</button>
+        <button class="btn view" data-view="side">侧面</button>
+        <button class="btn view" data-view="top">俯视</button>
+        <button class="btn active" id="btnOrbit">自动环绕</button>
+      </div>
+    </div>
+    <div class="group">
+      <p class="group-title">参数</p>
+      <div class="slider-row"><label for="sMajority">初始多数派占比 <span id="vMajority">70%</span></label>
+        <input type="range" id="sMajority" min="50" max="90" step="1" value="70"></div>
+      <div class="slider-row"><label for="sFear">害怕孤立程度 <span id="vFear">85%</span></label>
+        <input type="range" id="sFear" min="0" max="100" step="1" value="85"></div>
+      <div class="slider-row"><label for="sMedia">媒体倾向 <span id="vMedia">60%</span></label>
+        <input type="range" id="sMedia" min="0" max="100" step="1" value="60"></div>
+      <div class="slider-row"><label for="sHardcore">中坚分子人数 <span id="vHardcore">0 人</span></label>
+        <input type="range" id="sHardcore" min="0" max="20" step="1" value="0"></div>
+    </div>
+    <div class="group">
+      <p class="group-title">时间轴 · 可拖动</p>
+      <input type="range" id="timeline" min="0" max="12" step="1" value="0">
+      <div class="timeline-head"><span>0 轮</span><span id="tlLabel">第 0 轮</span><span>12 轮</span></div>
+      <div class="row" style="margin-top:7px">
+        <button class="btn" id="bmStart">启动</button>
+        <button class="btn" id="bmLow">沉默谷底</button>
+        <button class="btn" id="bmEnd">完成</button>
+      </div>
+    </div>
+    <div class="group">
+      <p class="group-title">少数派公开发声比例</p>
+      <canvas id="miniChart"></canvas>
+      <p class="hint">网点＝沉默者，不计入可见的意见气候。按 <b>H</b> 隐藏全部控件，方便纯净录屏。</p>
+      <p class="hint" id="ghostHint" hidden>虚线＝上一组参数的对照曲线，实线＝当前参数。</p>
+    </div>
+  </section>
+
+  <div class="subtitle" id="subtitle">
+    <span class="subtitle-round" id="subtitleRound">第 0 轮</span>
+    <span class="subtitle-chapter" id="subtitleChapter">Ⅰ 意见气候</span>
+    <span class="subtitle-text" id="subtitleText">一百个人站在广场上，态度早已分好，只是还没人开口。</span>
+    <span class="subtitle-tag">逐轮自动生成</span>
+  </div>
+
+  <aside class="perception" id="perception">
+    <div class="perception-head">
+      <span class="perception-title">感知 vs 真实</span>
+      <button class="perception-toggle" id="perceptionToggle" aria-label="展开或收起">＋</button>
+    </div>
+    <div class="perception-body" id="perceptionBody">
+      <svg viewBox="0 0 84 84" role="img" aria-label="外环为真实意见气候，内环为个体感知到的气候">
+        <circle cx="42" cy="42" r="34" fill="none" stroke="#2B5C8A" stroke-width="7" id="ringOuterMain" transform="rotate(-90 42 42)"/>
+        <circle cx="42" cy="42" r="34" fill="none" stroke="#C8362F" stroke-width="7" id="ringOuterSub" transform="rotate(-90 42 42)"/>
+        <circle cx="42" cy="42" r="22" fill="none" stroke="#2B5C8A" stroke-width="7" id="ringInnerMain" transform="rotate(-90 42 42)"/>
+        <circle cx="42" cy="42" r="22" fill="none" stroke="#C8362F" stroke-width="7" id="ringInnerSub" transform="rotate(-90 42 42)"/>
+        <text x="42" y="42" text-anchor="middle" dominant-baseline="central" font-size="11" fill="#C8362F" id="ringDelta">+0%</text>
+      </svg>
+      <div class="perception-legend">
+        <div>外环 真实气候 <b id="realRatio">70 : 30</b></div>
+        <div>内环 他感知到 <b id="percRatio">70 : 30</b></div>
+        <p class="perception-note" id="perceptionNote">媒体倾向 60% · 感知偏差 0 个百分点</p>
+      </div>
+    </div>
+  </aside>
+
+  <div class="legend">
+    <span><i class="i a"></i>多数派 · 墨黑发声</span>
+    <span><i class="i b"></i>少数派 · 蓝墨发声</span>
+    <span><i class="i s"></i>沉默 · 网点淡墨（态度未变）</span>
+    <span><i class="i h"></i>中坚分子 · 朱红顶标</span>
+    <span class="press">人始终站在原地 · 朱红广播波由内向外带来静默</span>
+    <span class="press">按 H 隐藏全部控件 · 适合录屏</span>
+  </div>
+
+  <button class="foot-toggle" id="footToggle">教学说明 / 技术栈 ＋</button>
+  <div class="footnote" id="footnote">
+    <strong>教学说明：</strong>本页是功能级教学简化的模拟，100 根立柱、12 轮演化与所有读数均为示意，不代表真实民意调查或实证数据。模型把「媒体放大」设为随轮次衰减，并加入中坚分子的示范效应，用于演示机制，不是对理论的定量复现。理论由伊丽莎白·诺埃勒-诺依曼于 1970 年代提出；网络匿名、回声室与算法推荐会削弱孤立压力，该理论在当代存在适用边界与争议。理论描述的是<strong>公开表达行为</strong>的变化，不等于私下态度改变。媒体塔、感知双环、幽灵曲线与逐轮字幕均为教学示意：塔高与广播波强度映射媒体倾向，内环为模型中的感知气候，虚线为上一组参数的对照，都不代表实证测量。<strong>本版（静默波版）：</strong>100 人全程站在原地、不发生位移，改变的只有谁还在公开发声；沉默按离媒体塔的距离由内向外依次出现，前沿随轮次推进，与塔发出的朱红广播波同向扩散。这样「螺旋」表达的是逐轮累积的可见气候收缩，而不是人群被吸向中心 —— 与理论中「公开表达行为变化、私下态度不变」保持一致。<br>
+    <strong>视觉与实现：</strong>新闻纸编辑部风格 · 本地宋体栈（无外部字体依赖）· Three.js r160 · 哑光 MeshPhysicalMaterial（metalness 0 / roughness 0.95）· PMREMGenerator 已接入但按报纸哑光风关闭环境反射 · NoToneMapping(1.0) 保证纸色不偏 · 已关闭 UnrealBloomPass 辉光 · OrbitControls · Vector3.lerp 平滑变形 · Raycaster 点选 · CanvasTexture 程序化网点纸纹与沉默者网点材质 · 420 点淡墨纸纤维。<br>
+    <strong>关于风格：</strong>矩形墨条＝公开发声，印刷网点＝原地沉默（私下态度未变），朱红同心线＝媒体广播波（扫过时柱身短暂染色，本轮刚沉默者顶标泛红）；不用金属高光与辉光，靠墨色浓淡、网点密度与贴地柔阴影建立层次，便于课堂投影与截图排版。柱身与阴影已收细，避免人群连成一片灰。
+  </div>
+</div>
+
+<div id="infoCard" hidden>
+  <button id="infoClose" aria-label="关闭">×</button>
+  <h3 id="infoTitle"></h3>
+  <div id="infoBody"></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ==================== 常量与 DOM ==================== */
+var TOTAL=100, MAX_ROUND=12, STEP_MS=800, FIXED_SEED=20261203;
+var PILLAR_S=1.38;   /* 人物墨条统一放大系数：想再大/再小只改这一个数字 */
+var REDUCED=!!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+var $=function(id){ return document.getElementById(id); };
+var ui=$('ui'), infoCard=$('infoCard'), infoTitle=$('infoTitle'), infoBody=$('infoBody');
+var leaderPath=$('leaderPath'), leaderRing=$('leaderRing');
+
+var COL={
+  majority:new THREE.Color('#1A1A18'), majorityGlow:new THREE.Color('#000000'), majorityCrown:new THREE.Color('#3A3833'),
+  minority:new THREE.Color('#2B5C8A'), minorityGlow:new THREE.Color('#16314B'), minorityCrown:new THREE.Color('#8FB4D6'),
+  silent:new THREE.Color('#B9B6AC'), silentGlow:new THREE.Color('#000000'), silentCrown:new THREE.Color('#D6D3C9'),
+  hardcore:new THREE.Color('#C8362F')
+};
+
+/* ==================== 模拟状态（与 2D 版同一套逻辑，曲线已验证） ==================== */
+var state={
+  params:{majority:70,fear:85,media:60,hardcore:0},
+  people:[], slots:[], round:0, visibleA:.70, history:[100],
+  playing:false, timer:null, preset:'classic', selected:null, concept:null,
+  lastSilenced:0, ghost:null, waveT:1, waveActive:false
+};
+var PRESETS={
+  classic:{majority:70,fear:85,media:60,hardcore:0},
+  even:{majority:50,fear:85,media:0,hardcore:0},
+  reverse:{majority:62,fear:90,media:45,hardcore:16}
+};
+/* 反事实提问：只改一个变量，其余参数保持当前值，用于课堂控制变量对照 */
+var COUNTER={nofear:{fear:0},nomedia:{media:0},hardcore:{hardcore:20}};
+var CONCEPTS={
+  sense:{title:'准统计感官',text:'人不断观察周围「谁在公开说话」，像做一次非正式民调，据此估计哪种意见占上风。它不依赖真实数据，也常常估错——看到的只是愿意开口的人。',mode:'center'},
+  climate:{title:'意见气候',text:'某一时刻「能被听见」的意见分布，并不等于真实的意见分布。沉默者不进入气候，于是可见的多数派显得更强，这正是螺旋启动的缺口。',mode:'center'},
+  fear:{title:'害怕孤立',text:'人担心因公开表达少数意见而被排斥。压力越大，越倾向把话咽回去。请留意：网点淡墨的立柱只是不再发声，它代表的私下态度并未改变。',mode:'silent'},
+  media:{title:'大众媒体',text:'媒体反复呈现某一立场，会让人高估该立场的普遍性，放大「多数派」印象，加速沉默。本页把这一影响设为可调节、且随轮次衰减的模拟项。',mode:'chart'},
+  hardcore:{title:'中坚分子',text:'少数不惧孤立、坚持公开发声的人（朱红顶标立柱）。他们让少数意见始终可见，并能削弱周围人的孤立压力，因此可能阻止甚至逆转螺旋。',mode:'hardcore'}
+};
+
+var seed=FIXED_SEED;
+function resetSeed(){ seed=FIXED_SEED; }
+function rand(){ seed^=seed<<13; seed^=seed>>>17; seed^=seed<<5; return (seed>>>0)/4294967296; }
+function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+
+/* 打散位置编号，让两派混在广场上而不是整齐分块 */
+function buildSlots(){
+  var a=[],i;
+  for(i=0;i<TOTAL;i++) a.push(i);
+  resetSeed();
+  for(i=a.length-1;i>0;i--){ var j=Math.floor(rand()*(i+1)),t=a[i];a[i]=a[j];a[j]=t; }
+  return a;
+}
+function buildPeople(){
+  var p=state.params,people=[],i;
+  var aCount=Math.round(TOTAL*p.majority/100);
+  for(i=0;i<TOTAL;i++) people.push({camp:i<aCount?'A':'B',hardcore:false,silent:false});
+  var b=[];
+  for(i=0;i<TOTAL;i++) if(people[i].camp==='B') b.push(i);
+  var n=Math.min(p.hardcore,b.length);
+  for(var k=0;k<n;k++){ var idx=b[Math.floor((k+.5)*b.length/n)]; people[idx].hardcore=true; }
+  return people;
+}
+/* 一轮正反馈：感知可见气候 → 媒体偏置 → 决定发声/沉默 → 记录读数 */
+function computeNextRound(){
+  var p=state.params,voicedA=0,voicedB=0,bCount=0,hardVoiced=0,i,person;
+  var prevSilent=[];   /* 记录本轮前的发声状态，用于字幕统计「又有几人沉默」 */
+  for(i=0;i<state.people.length;i++){
+    person=state.people[i];
+    prevSilent.push(person.silent);
+    if(person.camp==='B') bCount++;
+    if(!person.silent){ if(person.camp==='A') voicedA++; else voicedB++; if(person.hardcore) hardVoiced++; }
+  }
+  var raw=(voicedA+voicedB)>0?voicedA/(voicedA+voicedB):.5;
+  var bias=(p.media/100)*.25*Math.exp(-state.round/6);
+  var perceived=.55*state.visibleA+.45*clamp(raw+bias,0,1);
+  state.visibleA=perceived;
+  var gap=Math.max(0,perceived-.52);
+  var hRatio=bCount?hardVoiced/bCount:0;
+  var effFear=(p.fear/100)*(1-.45*hRatio*Math.min(1,state.round/6));
+  /* 抽样次数与顺序完全沿用旧版，随机序列、每派沉默人数、读数与整条曲线都不变。
+     只把「谁沉默」按离媒体塔的距离重新分配：近的人先静默，人数逐轮增加时
+     静默前沿由内向外推进，形成与广播波同向扩散的「静默波」。 */
+  var qA=[],qB=[],k,entry;
+  for(i=0;i<state.people.length;i++){
+    person=state.people[i];
+    if(person.hardcore){ person.silent=false; person.justSilent=false; continue; }
+    var th=person.camp==='A'?.015*effFear:clamp(effFear*(.02+2.2*gap),0,.97);
+    entry={i:i,silent:rand()<th};
+    (person.camp==='A'?qA:qB).push(entry);
+  }
+  var nA=0,nB=0;
+  for(k=0;k<qA.length;k++) if(qA[k].silent) nA++;
+  for(k=0;k<qB.length;k++) if(qB[k].silent) nB++;
+  var byRadius=function(a,b){ return state.slots[a.i]-state.slots[b.i]; };
+  qA.sort(byRadius); qB.sort(byRadius);
+  for(k=0;k<qA.length;k++){
+    var pa=state.people[qA[k].i],wasA=pa.silent;
+    pa.silent=k<nA; pa.justSilent=pa.silent&&!wasA;
+  }
+  for(k=0;k<qB.length;k++){
+    var pb=state.people[qB[k].i],wasB=pb.silent;
+    pb.silent=k<nB; pb.justSilent=pb.silent&&!wasB;
+  }
+  state.round++;
+  var bVoiced=0;
+  for(i=0;i<state.people.length;i++) if(state.people[i].camp==='B'&&!state.people[i].silent) bVoiced++;
+  state.history.push(bCount?bVoiced/bCount*100:0);
+  var newly=0;
+  for(i=0;i<state.people.length;i++)
+    if(state.people[i].camp==='B'&&state.people[i].silent&&!prevSilent[i]) newly++;
+  state.lastSilenced=newly;
+}
+function rebuild(keepRound){
+  resetSeed();
+  state.slots=buildSlots();
+  resetSeed();
+  state.people=buildPeople();
+  state.round=0; state.visibleA=state.params.majority/100; state.history=[100];
+  var target=Math.min(keepRound||0,MAX_ROUND);
+  for(var i=0;i<target;i++) computeNextRound();
+}
+
+/* ==================== Three.js 场景 ==================== */
+var renderer,scene,camera,controls,composer,bloom,pmrem,dust,pillars=[],ground;
+var fieldPos=[],camTween=null;
+var w=window.innerWidth,h=window.innerHeight;
+
+/* 程序化 Canvas 纹理：地面同心细线（案例1 的 CanvasTexture 思路） */
+function makeGroundTexture(){
+  var c=document.createElement('canvas'); c.width=c.height=512;
+  var g=c.getContext('2d');
+  g.fillStyle='#F2EFE6'; g.fillRect(0,0,512,512);
+  /* 印刷网点纸纹 */
+  g.fillStyle='rgba(26,26,24,.11)';
+  for(var y=3;y<512;y+=9){
+    for(var x=3;x<512;x+=9){ g.beginPath(); g.arc(x,y,1.1,0,Math.PI*2); g.fill(); }
+  }
+  /* 细同心线与放射线：制版格 */
+  g.strokeStyle='rgba(26,26,24,.20)'; g.lineWidth=1;
+  for(var r=30;r<250;r+=28){ g.beginPath(); g.arc(256,256,r,0,Math.PI*2); g.stroke(); }
+  g.strokeStyle='rgba(26,26,24,.10)';
+  for(var k=0;k<12;k++){
+    var a=k*Math.PI/6; g.beginPath(); g.moveTo(256,256); g.lineTo(256+Math.cos(a)*250,256+Math.sin(a)*250); g.stroke();
+  }
+  var t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace; return t;
+}
+/* 柔和接触阴影用的径向渐变纹理 */
+function makeShadowTexture(){
+  var c=document.createElement('canvas'); c.width=c.height=128;
+  var g=c.getContext('2d');
+  var grd=g.createRadialGradient(64,64,2,64,64,62);
+  grd.addColorStop(0,'rgba(0,0,0,.30)'); grd.addColorStop(.55,'rgba(0,0,0,.10)'); grd.addColorStop(1,'rgba(0,0,0,0)');
+  g.fillStyle=grd; g.fillRect(0,0,128,128);
+  return new THREE.CanvasTexture(c);
+}
+
+/* 沉默者用的印刷网点材质：白纸 + 规则深灰点 */
+function makeDotTexture(){
+  var c=document.createElement('canvas'); c.width=c.height=64;
+  var g=c.getContext('2d');
+  g.fillStyle='#E4E0D5'; g.fillRect(0,0,64,64);
+  g.fillStyle='#9C988D';
+  for(var y=4;y<64;y+=8){
+    for(var x=4;x<64;x+=8){ g.beginPath(); g.arc(x,y,1.7,0,Math.PI*2); g.fill(); }
+  }
+  var t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
+  t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(1,3);
+  return t;
+}
+
+/* 单一坐标系：广场。100 个人始终站在原地，不发生位移。
+   旧版把「轮次累积」编码成空间卷曲（半径 11*(1-t)、角度 t*50PI），
+   但角度步长恰好 90 度，100 人只落在 4 个方位，末端又收缩到 0，
+   于是演化后塌成四条贴向塔尖的斜排，且「谁靠近塔尖」只取决于编号，
+   与派别、发声状态、轮次都无关 —— 既拥挤，又讲错了故事。
+   本版让人不动，只改变谁还在公开发声；螺旋由逐轮累积与读数表达。 */
+function buildTargets(){
+  fieldPos=[];
+  for(var i=0;i<TOTAL;i++){
+    var t=(i+.5)/TOTAL;
+    var r=11*Math.sqrt(t), a=i*2.399963;   /* 黄金角散布，位置编号越小离媒体塔越近 */
+    fieldPos.push(new THREE.Vector3(Math.cos(a)*r,0,Math.sin(a)*r));
+  }
+}
+function initScene(){
+  var host=$('stage');
+  renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
+  if(!renderer) throw new Error('浏览器不支持 WebGL');
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  renderer.setSize(w,h);
+  renderer.outputColorSpace=THREE.SRGBColorSpace;
+  renderer.toneMapping=THREE.NoToneMapping;   /* 纸色不偏色，背景保持 #F2EFE6 */
+  renderer.toneMappingExposure=1.0;
+  host.appendChild(renderer.domElement);
+
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color('#F2EFE6');
+  scene.fog=null;   /* 报纸风不用雾，远处墨条保持清晰 */
+
+  camera=new THREE.PerspectiveCamera(48,w/h,.1,300);
+  camera.position.set(0,16,32);
+
+  controls=new OrbitControls(camera,renderer.domElement);
+  controls.target.set(0,3,0);
+  controls.enableDamping=true; controls.dampingFactor=.06;
+  controls.minDistance=12; controls.maxDistance=70;
+  controls.maxPolarAngle=Math.PI*.495;
+  controls.autoRotate=!REDUCED; controls.autoRotateSpeed=.55;
+  controls.update();
+
+  /* 保留案例1 的 PMREM 生成器，但哑光报纸风不启用环境反射：
+     否则 RoomEnvironment 会把墨黑 #1A1A18 冲成中灰 */
+  pmrem=new THREE.PMREMGenerator(renderer);
+  scene.environment=null;
+
+  /* 灯光（案例1 规格） */
+  /* 报纸风：柔白光 + 弱阴影，不用金色/蓝色舞台灯 */
+  scene.add(new THREE.AmbientLight(0xffffff,1.0));
+  var inner=new THREE.PointLight(0xffffff,.7,60); inner.position.set(0,8,0); scene.add(inner);
+  var key=new THREE.SpotLight(0xffffff,320); key.position.set(30,40,40); key.angle=.8; key.penumbra=.85; scene.add(key);
+  var rim=new THREE.SpotLight(0xffffff,180); rim.position.set(-30,20,-30); rim.angle=.8; rim.penumbra=.85; scene.add(rim);
+  var fill=new THREE.DirectionalLight(0xffffff,.6); fill.position.set(0,20,10); scene.add(fill);
+
+  /* 地面 + 程序化纹理 */
+  var groundMat=new THREE.MeshBasicMaterial({map:makeGroundTexture()});
+  ground=new THREE.Mesh(new THREE.CircleGeometry(15,72),groundMat);
+  ground.rotation.x=-Math.PI/2; ground.position.y=-.02; scene.add(ground);
+
+  /* 后期处理：EffectComposer + UnrealBloomPass（案例1 参数） */
+  composer=new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene,camera));
+  bloom=new UnrealBloomPass(new THREE.Vector2(w,h),.06,.4,.85);
+  bloom.enabled=false;   /* 报纸风关闭辉光，保留通道便于课堂前后对照 */
+  composer.addPass(bloom);
+  composer.addPass(new OutputPass());
+
+  dotTex=makeDotTexture();
+  buildTargets();
+  buildPillars();
+  buildDust();
+  buildTower();
+  applyAspect();
+}
+/* 竖屏 9:16 时拉远镜头并增大视野，保证广场人群完整入画 */
+var lastPortrait=null;
+function aspectScale(){ return (w/h)<.8 ? 1.55 : 1; }
+function applyAspect(){
+  var portrait=(w/h)<.8;
+  camera.fov=portrait?58:48;
+  camera.updateProjectionMatrix();
+  if(lastPortrait===portrait) return;
+  lastPortrait=portrait;
+  var sc=aspectScale(),v=VIEWS.default;
+  camera.position.set(v.pos[0]*sc,v.pos[1]*sc,v.pos[2]*sc);
+  controls.target.set(v.tgt[0],v.tgt[1],v.tgt[2]);
+  controls.update();
+}
+function buildPillars(){
+  /* 矩形墨条：几何原点移到底部，scale.y 让立柱从纸面「生长」 */
+  var geo=new THREE.BoxGeometry(.26*PILLAR_S,1,.26*PILLAR_S); geo.translate(0,.5,0);
+  var crownGeo=new THREE.BoxGeometry(.31*PILLAR_S,.11,.31*PILLAR_S);
+  var shadowTex=makeShadowTexture();
+  var shadowGeo=new THREE.PlaneGeometry(1.1*PILLAR_S,1.1*PILLAR_S);
+  var shadowMatBase=new THREE.MeshBasicMaterial({map:shadowTex,transparent:true,opacity:.13,depthWrite:false,color:0x000000});
+  /* 沉默状态共用一个网点材质，切换 material 不会触发着色器重编译 */
+  var silentMat=new THREE.MeshStandardMaterial({map:dotTex,color:0xffffff,roughness:1,metalness:0});
+  pillars=[];
+  for(var i=0;i<TOTAL;i++){
+    var mat=new THREE.MeshPhysicalMaterial({
+      color:COL.silent.clone(),metalness:0,roughness:.95,
+      clearcoat:0,clearcoatRoughness:1,
+      emissive:COL.silentGlow.clone(),emissiveIntensity:0
+    });
+    var mesh=new THREE.Mesh(geo,mat);
+    mesh.userData.index=i;
+    var start=fieldPos[state.slots[i]].clone();
+    mesh.position.copy(start); mesh.scale.y=.9*PILLAR_S;
+    scene.add(mesh);
+    var crownMat=new THREE.MeshBasicMaterial({color:COL.silentCrown.clone()});
+    var crown=new THREE.Mesh(crownGeo,crownMat);
+    crown.position.set(start.x,1.05*PILLAR_S,start.z); scene.add(crown);
+    var shadow=new THREE.Mesh(shadowGeo,shadowMatBase);
+    shadow.rotation.x=-Math.PI/2; shadow.position.set(start.x,.015,start.z); scene.add(shadow);
+    pillars.push({
+      mesh:mesh,mat:mat,silentMat:silentMat,crown:crown,crownMat:crownMat,shadow:shadow,
+      wasSilent:false,
+      curPos:start.clone(),curH:.9*PILLAR_S,
+      curBase:COL.silent.clone(),curGlow:COL.silentGlow.clone(),curCrown:COL.silentCrown.clone(),curGlowI:0
+    });
+  }
+}
+/* 极淡纸纤维点：浅底上用普通混合，不再用 AdditiveBlending */
+function buildDust(){
+  var n=420,pos=new Float32Array(n*3);
+  resetSeed();
+  for(var i=0;i<n;i++){
+    var r=6+rand()*16, a=rand()*Math.PI*2, y=-1+rand()*16;
+    pos[i*3]=Math.cos(a)*r; pos[i*3+1]=y; pos[i*3+2]=Math.sin(a)*r;
+  }
+  var g=new THREE.BufferGeometry(); g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  var m=new THREE.PointsMaterial({color:0x8A867B,size:.045,transparent:true,opacity:.20,
+    sizeAttenuation:true,depthWrite:false});
+  dust=new THREE.Points(g,m); scene.add(dust);
+}
+
+/* ===== 草图第 3 项：媒体塔 + 每轮一次的同心广播波 ===== */
+var TOWER_H=8;   /* 塔身基准高度：高于所有立柱，始终露出画面并作为广播波源点 */
+var tower=null,towerOrb=null,towerCap=null,waveRings=[],dotTex=null;
+function buildTower(){
+  /* 加粗加高的墨色塔身 + 朱红灯头 + 加宽朱红同心广播波，无辉光无金属 */
+  var geo=new THREE.CylinderGeometry(.20,.26,TOWER_H,20); geo.translate(0,TOWER_H/2,0);
+  var mat=new THREE.MeshStandardMaterial({color:0x1A1A18,metalness:0,roughness:.95});
+  tower=new THREE.Mesh(geo,mat); tower.position.set(0,0,0); scene.add(tower);
+  /* 塔顶朱红帽：与光球连成一个「信号塔」灯头，便于课堂上指着讲 */
+  towerCap=new THREE.Mesh(new THREE.CylinderGeometry(.23,.23,.20,20),
+    new THREE.MeshBasicMaterial({color:0xC8362F}));
+  scene.add(towerCap);
+  towerOrb=new THREE.Mesh(new THREE.SphereGeometry(.30,20,14),
+    new THREE.MeshBasicMaterial({color:0xC8362F,transparent:true,opacity:.9}));
+  scene.add(towerOrb);
+  waveRings=[];
+  for(var i=0;i<4;i++){
+    /* 加宽环带 + 四圈错相，让朱红广播波在浅色纸底上能被一眼看到 */
+    var ring=new THREE.Mesh(new THREE.RingGeometry(1,1.05,96),
+      new THREE.MeshBasicMaterial({color:0xC8362F,transparent:true,opacity:0,
+        side:THREE.DoubleSide,depthWrite:false}));
+    ring.rotation.x=-Math.PI/2; ring.position.y=.05+i*.008;
+    scene.add(ring); waveRings.push(ring);
+  }
+  updateTower();
+}
+/* 塔高、朱红灯头与亮度都跟随「媒体倾向」滑杆；帽与球挂在塔顶，随缩放一起升降 */
+function updateTower(){
+  if(!tower) return;
+  var s=clamp(state.params.media/100,0,1);
+  tower.scale.y=.40+.60*s;
+  tower.material.color.setHex(s>.5?0x1A1A18:0x4A4843);
+  var top=TOWER_H*tower.scale.y;
+  towerCap.position.y=top+.10;
+  towerOrb.position.y=top+.50;
+  towerOrb.material.opacity=.5+.4*s;
+  towerCap.visible=s>.02;
+  towerOrb.visible=s>.02;
+}
+/* 开场与每轮各触发一次广播波；与静默前沿同向扩散，纯视觉，不改变读数 */
+function triggerWave(){ state.waveT=0; state.waveActive=!REDUCED; }
+function updateWaves(){
+  if(!waveRings.length) return;
+  var s=clamp(state.params.media/100,0,1);
+  for(var i=0;i<waveRings.length;i++){
+    var t=clamp(state.waveT-i*.14,0,1);
+    var radius=.5+t*14;
+    waveRings[i].scale.set(radius,radius,1);
+    /* 缓出淡出 + 提高峰值不透明度：波在扩散后半程仍看得见，而不是刚出塔就消失 */
+    waveRings[i].material.opacity=state.waveActive?Math.pow(1-t,.7)*.68*s:0;
+  }
+  if(state.waveActive){
+    state.waveT+=REDUCED?.05:.014;
+    if(state.waveT>1.45) state.waveActive=false;
+  }
+}
+
+/* ==================== 每帧：lerp 平滑变形（案例1 的 Vector3.lerp） ==================== */
+var tmpVec=new THREE.Vector3(), tmpColor=new THREE.Color();
+function visualTargets(i){
+  var p=state.people[i];
+  /* 位置恒定；沉默只在原地变矮、切网点材质、沉下一点，人不会走向塔尖 */
+  tmpVec.copy(fieldPos[state.slots[i]]);
+  if(p.silent){ tmpVec.y=-.14; }
+  var targetH,tBase,tGlow,tCrown,tGI;
+  if(p.silent){ targetH=.34*PILLAR_S; tBase=COL.silent; tGlow=COL.silentGlow; tCrown=COL.silentCrown; tGI=0; }
+  else if(p.camp==='A'){ targetH=1.15*PILLAR_S; tBase=COL.majority; tGlow=COL.majorityGlow; tCrown=COL.majorityCrown; tGI=.95; }
+  else { targetH=1.55*PILLAR_S; tBase=COL.minority; tGlow=COL.minorityGlow; tCrown=COL.minorityCrown; tGI=1.7; }
+  if(p.hardcore){ targetH=2.15*PILLAR_S; tCrown=COL.hardcore; tGI=2.7; }
+  return {pos:tmpVec.clone(),h:targetH,base:tBase,glow:tGlow,crown:tCrown,gi:tGI};
+}
+function updatePillars(){
+  var k=REDUCED?.22:.075;
+  var s=clamp(state.params.media/100,0,1);
+  var wr=.5+state.waveT*14;
+  for(var i=0;i<TOTAL;i++){
+    var o=pillars[i],t=visualTargets(i);
+    /* 沉默者换成网点材质，仅在状态变化时切换（避免逐帧重编译） */
+    var silent=state.people[i].silent;
+    if(o.wasSilent!==silent){ o.mesh.material=silent?o.silentMat:o.mat; o.wasSilent=silent; }
+    o.curPos.lerp(t.pos,k);
+    o.curH+=(t.h-o.curH)*k;
+    o.mesh.position.copy(o.curPos);
+    o.mesh.scale.y=o.curH;
+    o.curBase.lerp(t.base,k); o.curGlow.lerp(t.glow,k); o.curCrown.lerp(t.crown,k);
+    o.curGlowI+=(t.gi-o.curGlowI)*k;
+    /* 广播波扫过时短暂染色多数派 / 压淡少数派：只改材质颜色，不改高度与读数 */
+    var boost=0;
+    if(state.waveActive&&!REDUCED){
+      var d=Math.sqrt(o.curPos.x*o.curPos.x+o.curPos.z*o.curPos.z);
+      boost=Math.exp(-Math.pow((d-wr)/1.15,2))*s*(state.people[i].camp==='A'?.75:-.28);
+    }
+    o.mat.color.copy(o.curBase); o.mat.emissive.copy(o.curGlow);
+    o.mat.emissiveIntensity=Math.max(0,(o.curGlowI+boost)*.10);
+    /* 波前扫过时让柱身短暂染色：多数派泛朱红、少数派压向淡墨。
+       原先只加在 emissive 上，而多数派 emissive 是纯黑，实际看不出变化；改作用于 base color */
+    if(boost>.02) o.mat.color.lerp(COL.hardcore,Math.min(.50,boost*.55));
+    else if(boost<-.02) o.mat.color.lerp(COL.silent,Math.min(.35,-boost*.9));
+    o.crownMat.color.copy(o.curCrown);
+    /* 广播波扫到本轮刚沉默的人时顶标泛朱红：把「被媒体波扫中 → 原地静默」变成看得见的因果 */
+    if(state.waveActive&&!REDUCED&&state.people[i].justSilent){
+      var dd=Math.sqrt(o.curPos.x*o.curPos.x+o.curPos.z*o.curPos.z);
+      var hit=Math.exp(-Math.pow((dd-wr)/1.7,2))*s;
+      if(hit>.05) o.crownMat.color.lerp(COL.hardcore,Math.min(.85,hit));
+    }
+    o.crown.position.set(o.curPos.x,o.curPos.y+o.curH+.14*PILLAR_S,o.curPos.z);
+    o.shadow.position.set(o.curPos.x,.012,o.curPos.z);
+    o.shadow.material.opacity=.13;
+  }
+}
+
+/* ==================== 世界坐标 → 屏幕坐标（锚点随相机投影更新） ==================== */
+function projectPoint(v){
+  var p=v.clone().project(camera);
+  return {x:(p.x*.5+.5)*w,y:(-p.y*.5+.5)*h};
+}
+function pillarScreen(i){
+  var o=pillars[i];
+  return projectPoint(new THREE.Vector3(o.curPos.x,o.curPos.y+o.curH+.14,o.curPos.z));
+}
+function leaderTargetScreen(){
+  if(state.selected!==null) return pillarScreen(state.selected);
+  if(!state.concept) return null;
+  var mode=CONCEPTS[state.concept].mode;
+  if(mode==='chart'){
+    var r=$('miniChart').getBoundingClientRect();
+    return {x:r.left+r.width/2,y:r.top+r.height/2};
+  }
+  if(mode==='center') return projectPoint(new THREE.Vector3(0,6,0));
+  var idx=[],i;
+  for(i=0;i<TOTAL;i++){
+    if(mode==='silent'&&state.people[i].silent) idx.push(i);
+    if(mode==='hardcore'&&state.people[i].hardcore) idx.push(i);
+  }
+  if(!idx.length) return projectPoint(new THREE.Vector3(0,4,0));
+  var sx=0,sy=0;
+  for(i=0;i<idx.length;i++){ var s=pillarScreen(idx[i]); sx+=s.x; sy+=s.y; }
+  return {x:sx/idx.length,y:sy/idx.length};
+}
+function updateLeader(){
+  var to=leaderTargetScreen();
+  if(!to){ leaderPath.style.opacity='0'; leaderRing.style.opacity='0'; return; }
+  var r=infoCard.getBoundingClientRect();
+  var from={x:r.left+r.width*.5,y:r.top};
+  var cx=(from.x+to.x)/2, cy=Math.min(from.y,to.y)-40;
+  leaderPath.setAttribute('d','M '+from.x+' '+from.y+' Q '+cx+' '+cy+' '+to.x+' '+to.y);
+  leaderRing.setAttribute('cx',to.x); leaderRing.setAttribute('cy',to.y);
+  leaderPath.style.opacity='.85'; leaderRing.style.opacity='.8';
+}
+
+/* ==================== 说明卡 ==================== */
+function showInfo(title,html){
+  infoTitle.textContent=title;
+  infoBody.innerHTML=html;
+  infoCard.hidden=false;
+  /* 双环卡与个体档案卡共用左侧位置，互斥显示（草图第 2 项） */
+  $('perception').hidden=true;
+  requestAnimationFrame(updateLeader);
+}
+function closeInfo(){
+  infoCard.hidden=true;
+  $('perception').hidden=false;
+  state.selected=null; state.concept=null;
+  leaderPath.style.opacity='0'; leaderRing.style.opacity='0';
+  var tags=document.querySelectorAll('.tag');
+  for(var i=0;i<tags.length;i++) tags[i].classList.remove('active');
+}
+function showConcept(key){
+  var c=CONCEPTS[key]; if(!c) return;
+  state.selected=null; state.concept=key;
+  showInfo(c.title,'<p>'+c.text+'</p><p><em>虚线指向画面中对应的人群或读数区，旋转镜头时锚点会实时跟随。</em></p>');
+  var tags=document.querySelectorAll('.tag');
+  for(var i=0;i<tags.length;i++) tags[i].classList.toggle('active',tags[i].dataset.concept===key);
+}
+function showPerson(i){
+  var p=state.people[i];
+  state.concept=null; state.selected=i;
+  var tags=document.querySelectorAll('.tag');
+  for(var k=0;k<tags.length;k++) tags[k].classList.remove('active');
+  var camp=p.camp==='A'?'多数派':'少数派';
+  var status=p.silent?'保持沉默':'公开发声';
+  var reason=p.hardcore?'中坚分子：不惧孤立，始终坚持公开表达':
+    (p.silent?'感知到的多数派优势使孤立压力超过阈值，选择不公开表达':'判断自己属于可见多数，或孤立压力不足以让它沉默');
+  var html='<p>第 <em>'+(i+1)+'</em> 号 · '+camp+(p.hardcore?' · 中坚分子':'')+'</p>'+
+    '<p>当前状态：<em>'+status+'</em>（第 '+state.round+' 轮）</p>'+
+    '<p>私下态度：<em>始终持有'+camp+'意见，未改变</em></p>'+
+    '<p>'+reason+'。</p>'+
+    '<p style="color:#6B685F">理论改变的是公开表达行为，不是内心意见。</p>';
+  showInfo('个体档案 · 点选立柱',html);
+}
+
+/* ==================== 2D 小折线图 ==================== */
+function drawMiniChart(){
+  var cv=$('miniChart'),dpr=Math.min(window.devicePixelRatio||1,2);
+  var cw=Math.max(120,cv.clientWidth),ch=96;
+  cv.width=Math.round(cw*dpr); cv.height=Math.round(ch*dpr);
+  var g=cv.getContext('2d'); if(!g) return;
+  g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,cw,ch);
+  var pl=30,pr=10,pt=8,pb=18,pw=cw-pl-pr,ph=ch-pt-pb;
+  g.font='10px '+getComputedStyle(document.body).fontFamily; g.textBaseline='middle';
+  [0,50,100].forEach(function(v){
+    var y=pt+ph*(1-v/100);
+    g.setLineDash([2,3]); g.beginPath(); g.moveTo(pl,y); g.lineTo(cw-pr,y);
+    g.strokeStyle='rgba(26,26,24,.14)'; g.lineWidth=1; g.stroke(); g.setLineDash([]);
+    g.textAlign='right'; g.fillStyle='#6B685F'; g.fillText(v+'%',pl-5,y);
+  });
+  g.textAlign='center'; g.fillStyle='#6B685F'; g.fillText('0',pl,ch-9); g.fillText('12',cw-pr-6,ch-9);
+  /* 幽灵曲线：上一组参数留下的对照，先画在底层（草图第 4 项） */
+  if(state.ghost&&state.ghost.length>1){
+    g.beginPath();
+    state.ghost.forEach(function(v,k){
+      var x=pl+pw*(k/MAX_ROUND),y=pt+ph*(1-v/100);
+      if(k===0) g.moveTo(x,y); else g.lineTo(x,y);
+    });
+    g.setLineDash([4,3]); g.strokeStyle='rgba(60,58,54,.42)'; g.lineWidth=1.4;
+    g.lineJoin='round'; g.stroke(); g.setLineDash([]);
+  }
+  if(state.history.length>1){
+    g.beginPath();
+    state.history.forEach(function(v,k){
+      var x=pl+pw*(k/MAX_ROUND),y=pt+ph*(1-v/100);
+      if(k===0) g.moveTo(x,y); else g.lineTo(x,y);
+    });
+    g.strokeStyle='#C8362F'; g.lineWidth=1.8; g.lineJoin='round'; g.stroke();
+  }
+  var last=state.history[state.history.length-1];
+  var lx=pl+pw*((state.history.length-1)/MAX_ROUND),ly=pt+ph*(1-last/100);
+  g.beginPath(); g.arc(lx,ly,3.5,0,Math.PI*2); g.fillStyle='#C8362F'; g.fill();
+  g.fillStyle='rgba(26,26,24,.45)'; g.textAlign='center';
+  if(state.history.length<2) g.fillText('尚未开始演化',pl+pw/2,pt+ph/2);
+}
+
+/* ===== 草图第 1 项：三段章节卡 + 逐轮字幕，页面自己讲，录屏不用背稿 ===== */
+function subtitleText(){
+  var r=state.round,p=state.params,n=state.lastSilenced;
+  if(r===0) return '一百个人站在广场上，态度早已分好，只是还没人开口。';
+  if(r===1) return '第一轮：大家用「准统计感官」扫了一圈，先判断自己是不是多数。';
+  if(p.fear===0) return '第 '+r+' 轮：没人害怕孤立，少数派照常发声，螺旋没有启动。';
+  if(p.media>=70&&r<=6) return '第 '+r+' 轮：媒体持续报道多数派，又有 '+n+' 人选择沉默。';
+  if(n>0) return '第 '+r+' 轮：可见的多数派更强了，'+n+' 位少数派把话咽了回去。';
+  if(p.hardcore>=10&&r>=7) return '第 '+r+' 轮：中坚分子仍在发声，少数意见重新被看见。';
+  return '第 '+r+' 轮：可见的意见气候再次被加固，下一轮的压力更大。';
+}
+/* ===== 草图第 2 项：外环真实气候 / 内环感知气候，用 stroke-dasharray 分段 ===== */
+var RING_R=[34,22];
+function setArc(el,radius,frac,offsetFrac){
+  var len=2*Math.PI*radius,seg=len*clamp(frac,0,1);
+  el.setAttribute('stroke-dasharray',seg.toFixed(2)+' '+(len-seg).toFixed(2));
+  el.setAttribute('stroke-dashoffset',(-len*offsetFrac).toFixed(2));
+}
+function updatePerception(){
+  var real=clamp(state.params.majority/100,0,1);
+  var perc=clamp(state.visibleA,0,1);
+  setArc($('ringOuterMain'),RING_R[0],real,0);
+  setArc($('ringOuterSub'),RING_R[0],1-real,real);
+  setArc($('ringInnerMain'),RING_R[1],perc,0);
+  setArc($('ringInnerSub'),RING_R[1],1-perc,perc);
+  var d=Math.round((perc-real)*100);
+  $('ringDelta').textContent=(d>=0?'+':'')+d+'%';
+  $('realRatio').textContent=Math.round(real*100)+' : '+Math.round((1-real)*100);
+  $('percRatio').textContent=Math.round(perc*100)+' : '+Math.round((1-perc)*100);
+  $('perceptionNote').textContent='媒体 '+state.params.media+'% · 偏差 '+Math.abs(d)+' 点';
+}
+function syncNarrative(){
+  var r=state.round,ch=r<=3?1:(r<=8?2:3);
+  var names=['Ⅰ 意见气候','Ⅱ 沉默扩散','Ⅲ 螺旋成形'];
+  $('subtitleRound').textContent='第 '+r+' 轮';
+  $('subtitleText').textContent=subtitleText();
+  $('subtitleChapter').textContent=names[ch-1];
+  var cs=document.querySelectorAll('.chapter');
+  for(var i=0;i<cs.length;i++) cs[i].classList.toggle('active',Number(cs[i].dataset.chapter)===ch);
+  updatePerception();
+}
+
+/* ==================== UI 同步 ==================== */
+function phaseText(){
+  if(state.round===0) return '待机 · 意见气候尚未形成';
+  if(state.round<=3) return '阶段一 · 感知并形成意见气候';
+  if(state.round<=8) return '阶段二 · 少数派开始沉默';
+  return state.params.hardcore>=10?'阶段三 · 中坚分子使声音回升':'阶段三 · 螺旋趋于稳定';
+}
+function syncUI(){
+  $('num').textContent=state.history[state.history.length-1].toFixed(0)+'%';
+  $('phase').textContent=phaseText();
+  $('roundText').textContent='第 '+state.round+' 轮 / 共 '+MAX_ROUND+' 轮';
+  $('timeline').value=state.round;
+  $('tlLabel').textContent='第 '+state.round+' 轮';
+  $('btnPlay').disabled=state.playing||state.round>=MAX_ROUND;
+  $('btnPause').disabled=!state.playing;
+  $('btnZero').disabled=state.round===0&&!state.playing;
+  drawMiniChart();
+  $('ghostHint').hidden=!(state.ghost&&state.ghost.length>1);
+  updateTower();
+  syncNarrative();
+}
+function syncLabels(){
+  var p=state.params;
+  $('vMajority').textContent=p.majority+'%'; $('vFear').textContent=p.fear+'%';
+  $('vMedia').textContent=p.media+'%'; $('vHardcore').textContent=p.hardcore+' 人';
+}
+function writeSliders(){
+  var p=state.params;
+  $('sMajority').value=p.majority; $('sFear').value=p.fear;
+  $('sMedia').value=p.media; $('sHardcore').value=p.hardcore;
+  syncLabels();
+}
+function markPreset(name){
+  state.preset=name;
+  var b=document.querySelectorAll('.preset');
+  for(var i=0;i<b.length;i++) b[i].classList.toggle('active',b[i].dataset.preset===name);
+}
+function readParams(){
+  var ids=['sMajority','sFear','sMedia','sHardcore'],keys=['majority','fear','media','hardcore'],n={};
+  for(var i=0;i<ids.length;i++){
+    var v=Number($(ids[i]).value);
+    if(!Number.isFinite(v)) return false;
+    n[keys[i]]=v;
+  }
+  n.majority=clamp(n.majority,50,90); n.fear=clamp(n.fear,0,100);
+  n.media=clamp(n.media,0,100); n.hardcore=clamp(Math.round(n.hardcore),0,20);
+  state.params=n; syncLabels(); return true;
+}
+
+/* 记录上一组参数的曲线：只在一次操作开始时调用，避免拖动滑杆反复覆盖对照 */
+function captureGhost(){ if(state.history.length>1) state.ghost=state.history.slice(); }
+/* ==================== 播放与时间轴 ==================== */
+function clearTimer(){ if(state.timer){ clearInterval(state.timer); state.timer=null; } }
+function stepRound(){
+  if(state.round>=MAX_ROUND){ pause(); return; }
+  computeNextRound(); triggerWave(); syncUI();
+  if(state.round>=MAX_ROUND) pause();
+}
+function play(){
+  if(state.round>=MAX_ROUND) return;
+  clearTimer(); state.playing=true; state.timer=setInterval(stepRound,STEP_MS); syncUI();
+}
+function pause(){ clearTimer(); state.playing=false; syncUI(); }
+function restart(){ clearTimer(); state.ghost=null; rebuild(0); state.playing=false; syncUI(); play(); }
+function zero(){ clearTimer(); state.ghost=null; rebuild(0); state.playing=false; syncUI(); }
+function jumpTo(r){
+  clearTimer(); state.playing=false;
+  rebuild(clamp(Math.round(r),0,MAX_ROUND));
+  syncUI();
+}
+function applyPreset(name){
+  var p=PRESETS[name]; if(!p) return;
+  captureGhost();
+  state.params={majority:p.majority,fear:p.fear,media:p.media,hardcore:p.hardcore};
+  writeSliders(); markPreset(name); clearTimer(); rebuild(0); state.playing=false; syncUI(); play();
+}
+/* ===== 草图第 4 项：反事实提问，只改一个变量并从头重播，旧曲线留作虚线对照 ===== */
+function applyCounter(key){
+  var c=COUNTER[key]; if(!c) return;
+  captureGhost();
+  var p={majority:state.params.majority,fear:state.params.fear,
+         media:state.params.media,hardcore:state.params.hardcore};
+  if(c.fear!==undefined) p.fear=c.fear;
+  if(c.media!==undefined) p.media=c.media;
+  if(c.hardcore!==undefined) p.hardcore=c.hardcore;
+  $('sMajority').value=p.majority; $('sFear').value=p.fear;
+  $('sMedia').value=p.media; $('sHardcore').value=p.hardcore;
+  if(!readParams()){ writeSliders(); return; }
+  markPreset(null);
+  clearTimer(); rebuild(0); state.playing=false; syncUI(); play();
+}
+function onSliderInput(){
+  if(!readParams()){ writeSliders(); return; }
+  markPreset(null);
+  var keep=state.round,wasPlaying=state.playing;
+  clearTimer(); rebuild(keep); state.playing=false; syncUI();
+  if(wasPlaying&&keep<MAX_ROUND) play();
+}
+
+/* ==================== 镜头 ==================== */
+var VIEWS={
+  default:{pos:[0,16,32],tgt:[0,3,0]},
+  front:{pos:[0,8,34],tgt:[0,3,0]},
+  side:{pos:[34,10,0],tgt:[0,3,0]},
+  top:{pos:[.1,38,.1],tgt:[0,0,0]}
+};
+function setView(key){
+  var v=VIEWS[key]; if(!v) return;
+  var sc=aspectScale();
+  camTween={
+    from:camera.position.clone(),to:new THREE.Vector3(v.pos[0]*sc,v.pos[1]*sc,v.pos[2]*sc),
+    fromT:controls.target.clone(),toT:new THREE.Vector3(v.tgt[0],v.tgt[1],v.tgt[2]),k:0
+  };
+  var b=document.querySelectorAll('.view');
+  for(var i=0;i<b.length;i++) b[i].classList.toggle('active',b[i].dataset.view===key);
+}
+function updateCamTween(){
+  if(!camTween) return;
+  camTween.k=Math.min(1,camTween.k+.045);
+  var e=1-Math.pow(1-camTween.k,3);
+  camera.position.lerpVectors(camTween.from,camTween.to,e);
+  controls.target.lerpVectors(camTween.fromT,camTween.toT,e);
+  if(camTween.k>=1) camTween=null;
+}
+
+/* ==================== 事件 ==================== */
+function bindEvents(){
+  $('btnPlay').addEventListener('click',play);
+  $('btnPause').addEventListener('click',pause);
+  $('btnRestart').addEventListener('click',restart);
+  $('btnZero').addEventListener('click',zero);
+  var ps=document.querySelectorAll('.preset');
+  for(var i=0;i<ps.length;i++) ps[i].addEventListener('click',function(){ applyPreset(this.dataset.preset); });
+  var cbs=document.querySelectorAll('.counter');
+  for(var ci=0;ci<cbs.length;ci++) cbs[ci].addEventListener('click',function(){ applyCounter(this.dataset.counter); });
+  $('perceptionToggle').addEventListener('click',function(){
+    var el=$('perception'); el.classList.toggle('open');
+    this.textContent=el.classList.contains('open')?'－':'＋';
+  });
+  var vs=document.querySelectorAll('.view');
+  for(var j=0;j<vs.length;j++) vs[j].addEventListener('click',function(){ setView(this.dataset.view); });
+  ['sMajority','sFear','sMedia','sHardcore'].forEach(function(id){
+    var el=$(id);
+    el.addEventListener('input',onSliderInput);
+    /* 开始拖动/按方向键时记录一次原始曲线，拖动过程不再覆盖 */
+    el.addEventListener('pointerdown',captureGhost);
+    el.addEventListener('keydown',captureGhost);
+  });
+  $('timeline').addEventListener('input',function(){ jumpTo(Number(this.value)); });
+  $('bmStart').addEventListener('click',function(){ jumpTo(0); });
+  $('bmEnd').addEventListener('click',function(){ jumpTo(MAX_ROUND); });
+  $('bmLow').addEventListener('click',function(){
+    var lo=0; for(var i=1;i<state.history.length;i++) if(state.history[i]<state.history[lo]) lo=i;
+    jumpTo(lo);
+  });
+  $('btnOrbit').addEventListener('click',function(){
+    controls.autoRotate=!controls.autoRotate; this.classList.toggle('active',controls.autoRotate);
+  });
+  var tags=document.querySelectorAll('.tag');
+  for(var k=0;k<tags.length;k++) tags[k].addEventListener('click',function(){ showConcept(this.dataset.concept); });
+  $('infoClose').addEventListener('click',closeInfo);
+  $('footToggle').addEventListener('click',function(){
+    var f=$('footnote'); f.classList.toggle('open');
+    this.textContent=f.classList.contains('open')?'收起教学说明 －':'教学说明 / 技术栈 ＋';
+  });
+  window.addEventListener('keydown',function(e){
+    if(e.key==='h'||e.key==='H') ui.classList.toggle('ui-hidden');
+    if(e.key==='Escape') closeInfo();
+  });
+
+  /* 旋转拖动不应误触点选：按下与抬起位移小于 5px 才算点击（案例3 要求） */
+  var down=null;
+  renderer.domElement.addEventListener('pointerdown',function(e){ down={x:e.clientX,y:e.clientY}; });
+  renderer.domElement.addEventListener('pointerup',function(e){
+    if(!down) return;
+    var moved=Math.hypot(e.clientX-down.x,e.clientY-down.y); down=null;
+    if(moved>5) return;
+    var mouse=new THREE.Vector2((e.clientX/w)*2-1,-(e.clientY/h)*2+1);
+    var ray=new THREE.Raycaster(); ray.setFromCamera(mouse,camera);
+    var hits=ray.intersectObjects(pillars.map(function(p){ return p.mesh; }),false);
+    if(hits.length) showPerson(hits[0].object.userData.index);
+    else closeInfo();
+  });
+
+  var rt=null;
+  window.addEventListener('resize',function(){
+    clearTimeout(rt);
+    rt=setTimeout(function(){
+      w=window.innerWidth; h=window.innerHeight;
+      camera.aspect=w/h; camera.updateProjectionMatrix();
+      applyAspect();
+      renderer.setSize(w,h); composer.setSize(w,h); bloom.setSize(w,h);
+      syncUI();
+    },120);
+  });
+  /* 卸载时清理事件、RAF、几何、材质、纹理与 WebGL 资源（案例3 要求） */
+  window.addEventListener('beforeunload',disposeAll);
+}
+function disposeAll(){
+  clearTimer();
+  if(controls) controls.dispose();
+  scene.traverse(function(o){
+    if(o.geometry) o.geometry.dispose();
+    if(o.material){
+      var mats=Array.isArray(o.material)?o.material:[o.material];
+      mats.forEach(function(m){ if(m.map) m.map.dispose(); m.dispose(); });
+    }
+  });
+  if(dotTex) dotTex.dispose();
+  if(pmrem) pmrem.dispose();
+  if(composer) composer.dispose();
+  if(renderer) renderer.dispose();
+}
+
+/* ==================== 动画循环 ==================== */
+function animate(){
+  requestAnimationFrame(animate);
+  updateCamTween();
+  controls.update();
+  if(dust&&!REDUCED) dust.rotation.y+=.00045;
+  updateWaves();
+  updatePillars();
+  if(!infoCard.hidden) updateLeader();
+  composer.render();
+}
+
+/* ==================== 启动 ==================== */
+function boot(){
+  try{
+    rebuild(0);          /* 先生成人群与位置编号，initScene 里的立柱初始化要用到 slots */
+    initScene();
+    markPreset('classic');
+    writeSliders();
+    syncUI();
+    bindEvents();
+    animate();
+    triggerWave();   /* 开场先扫一次，让「塔在广播」一打开就看得见 */
+    window.__SPIRAL_READY__=true;
+    /* 3D 已成功：撤销加载期间被某个非关键资源抖动误触发的兜底遮罩，避免误报挡住画面 */
+    window.__SPIRAL_FAILED__=false;
+    var fb=$('fallback'); if(fb) fb.hidden=true;
+    var l=$('loader'); l.style.opacity='0';
+    setTimeout(function(){ l.hidden=true; },650);
+  }catch(err){
+    spiralFallback('3D 初始化失败：'+(err&&err.message?err.message:err));
+  }
+}
+boot();
+</script>
+</body>
+</html>

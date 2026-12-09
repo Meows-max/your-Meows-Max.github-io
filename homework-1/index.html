@@ -560,7 +560,7 @@
 <!-- 播放器模板：视频固定放在 media\video.mp4 -->
 <template id="tpl-player">
   <div class="player" id="player">
-    <video controls preload="metadata" playsinline poster="media/poster.jpg" id="film">
+    <video controls preload="auto" playsinline  id="film">
       <source src="media/video.mp4" type="video/mp4">
       你的浏览器不支持 HTML5 视频播放。
     </video>
@@ -819,7 +819,7 @@
     film.addEventListener('loadedmetadata', function () {
       player.classList.remove('is-empty');
     });
-    setTimeout(function () { if (!film.readyState) 置空(); }, 1500);
+    setTimeout(function () { if (!film.readyState) 置空(); }, 15000);
   })();
 
   /* 回到顶部按钮 */

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>放映中</title>
+<style>
+  html,body{margin:0;padding:0;width:100%;height:100%;background:#fff;overflow:hidden}
+  #view{display:block;width:100%;height:100%;border:0}
+  #msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+       font:13px/1.9 system-ui,"Microsoft YaHei",sans-serif;color:#8a8577;background:#fff;
+       text-align:center;padding:24px;box-sizing:border-box}
+</style>
+</head>
+<body>
+<div id="msg">正在装填胶卷…</div>
+<script>
+(function(){
+  'use strict';
+  var u = '';
+  try{ u = new URLSearchParams(location.search).get('url') || ''; }catch(e){}
+  var msg = document.getElementById('msg');
+  if(!/^https?:\/\//i.test(u)){ msg.textContent = '这一卷没有有效的网页地址'; return; }
+
+  var f = document.createElement('iframe');
+  f.id = 'view';
+  f.setAttribute('allowfullscreen','');
+  f.setAttribute('allow','autoplay; fullscreen');
+
+  /* 网页常用「滚动到才显现」的动画；被嵌进 iframe 时观察器常不投递，
+     结果整页只剩底色。这里在同一页面内注入修复，再交给 srcdoc 渲染。 */
+  var FIX =
+    '<base href="' + u.replace(/"/g,'&quot;') + '">\n' +
+    '<style id="pp-reveal-fix">' +
+      '.js .rv,.rv,.js .ch-row,.ch-row,[data-reveal],.reveal{' +
+      'opacity:1!important;transform:none!important;transition:none!important;visibility:visible!important}' +
+    '</style>\n' +
+    '<script>document.addEventListener("DOMContentLoaded",function(){' +
+      'try{var a=document.querySelectorAll(".rv,.ch-row,[data-reveal],.reveal");' +
+      'for(var i=0;i<a.length;i++)a[i].classList.add("in")}catch(e){}});<\/script>\n';
+
+  function show(html){
+    var i = html.toLowerCase().indexOf('<head');
+    if(i >= 0){
+      var j = html.indexOf('>', i) + 1;
+      html = html.slice(0,j) + '\n' + FIX + html.slice(j);
+    }else{
+      html = FIX + html;
+    }
+    msg.parentNode.removeChild(msg);
+    document.body.appendChild(f);
+    f.srcdoc = html;
+  }
+
+  fetch(u, {mode:'cors'})
+    .then(function(r){ if(!r.ok) throw new Error('HTTP '+r.status); return r.text(); })
+    .then(show)
+    .catch(function(){
+      /* 站点不允许跨域读取时，退回直接嵌入（仍在幕布上，不新开窗口） */
+      msg.parentNode.removeChild(msg);
+      document.body.appendChild(f);
+      f.src = u;
+    });
+})();
+</script>
+</body>
+</html>
